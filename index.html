@@ -84,12 +84,26 @@
       } catch (e) { end(false); }
     }
     function say(text) { $('app').innerHTML = '<div class="sheet"><h1>One moment</h1><p>' + esc(text) + '</p></div>'; }
+    /* Version 71 (his 27 Dec 2026: "the page itself saved on the phone"): the app's page (no names, no amounts in it) stays on this phone. The next time it opens from here at once, and the app
+       itself asks the system what is new. A new version: the app fetches it, puts it here and opens it by itself. Nobody is stuck: a page that did not start twice is thrown away and fetched again. */
+    var PAGE = 'gmPage', TRIES = 'gmPageTry';
+    function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} return null; }
+    function put(api, h) {
+      var html = h.split('__GM_API__').join(api).split('__GM_TRY__').join(TRY ? '1' : '0').replace('</head>', HEAD + '</head>');
+      document.open(); document.write(html); document.close();
+    }
+    function kept(api) {
+      var p = null, n = Number(ls(TRIES)) || 0; try { p = JSON.parse(ls(PAGE) || 'null'); } catch (e) { p = null; }
+      if (!p || p.a !== api || typeof p.h !== 'string' || p.h.length < 50000 || !/<\/html>\s*$/.test(p.h) || n >= 2) { ls(PAGE, null); ls(TRIES, null); return ''; }
+      ls(TRIES, String(n + 1));
+      return p.h.replace(/(<script type="application\/json" id="gm-boot">)[\s\S]*?(<\/script>)/, '$1null$2');   /* the settings of that day are not used: the app asks for them */
+    }
     /** The app's page, from the system; tried again by itself 2 times (3, then 6 seconds) on a weak connection. */
     function open(api, n) {
       post(api, { fn: 'parPage', args: [] }, 30000, function (r) {
         if (!r || !r.ok || typeof r.html !== 'string') { say((r && r.error) || 'The parent app opens soon. The school will tell you the day.'); return; }
-        var html = r.html.split('__GM_API__').join(api).split('__GM_TRY__').join(TRY ? '1' : '0').replace('</head>', HEAD + '</head>');
-        document.open(); document.write(html); document.close();
+        if (r.fm === 1) { ls(TRIES, null); ls(PAGE, JSON.stringify({ a: api, b: r.build, h: r.html })); } else ls(PAGE, null);
+        put(api, r.html);
       }, function () {
         if (n < 2) { var w = $('slow'); if (w) w.textContent = 'The internet is slow. Still trying…'; setTimeout(function () { open(api, n + 1); }, n ? 6000 : 3000); return; }
         var opening = OPENING; $('app').innerHTML = '<div class="sheet"><h1>No internet?</h1><p>No answer came back. Please check your internet connection.</p><button class="btn" id="again" type="button">Try again</button></div>';
@@ -98,6 +112,7 @@
     }
     pick(function (api) {
       if (!api) { say('The parent app is not open yet. The school will send you its link when it opens.'); return; }
+      var h = kept(api), go = function () { setTimeout(function () { put(api, h); }, 0); }; if (h) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go(); return; }   /* only when this page is read to its end: else the app would be written into it */
       open(api, 0);
     });
   })();
